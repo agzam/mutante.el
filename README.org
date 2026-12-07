@@ -1,0 +1,143 @@
+#+TITLE: el-mutante.el
+
+[[https://github.com/agzam/el-mutante.el/actions/workflows/run-tests.yml][https://github.com/agzam/el-mutante.el/actions/workflows/run-tests.yml/badge.svg]]
+
+#+begin_quote
+Mutation testing for Emacs Lisp: we plant small bugs in your defuns, one at a time, and report each one your ERT or buttercup tests let through.
+#+end_quote
+
+* What
+
+A mutant is a copy of a defun with one small change: =<= becomes =<==, =car= becomes =cdr=, a form disappears.  el-mutante makes the mutants of every top-level =defun= and =cl-defun= in a file, runs the tests that call each changed defun, and reports the mutant as killed when a test fails and as survived when every test passes.  A survivor marks behavior no test checks.
+
+#+begin_src emacs-lisp
+(defun emf-small-p (n)
+  "Return non-nil when N is below 10."
+  (< n 10))
+#+end_src
+
+Tests that check 3 and 30 kill =(>= n 10)= but not =(<= n 10)=, since no test checks 10.  This run limits itself to three operator families:
+
+#+begin_src sh
+emacs -Q --batch -L . -l el-mutante -f el-mutante-batch-and-exit \
+  --operators boundary,negation,number emf.el -- emf-ert.el
+#+end_src
+
+#+begin_example
+el-mutante: 8 mutants in emf.el, 1 worker
+emf.el:20:3: survived boundary (< n 10) -> (<= n 10) in emf-small-p (2 tests ran)
+emf.el:20:3: killed negation (< n 10) -> (>= n 10) in emf-small-p by emf-small
+emf.el:20:8: survived number 10 -> 11 in emf-small-p (2 tests ran)
+emf.el:29:16: killed number 0 -> 1 in emf-count-down by emf-count
+emf.el:30:12: killed boundary (< 0 i) -> (<= 0 i) in emf-count-down by emf-count
+emf.el:30:12: killed negation (< 0 i) -> (>= 0 i) in emf-count-down by emf-count
+emf.el:30:15: killed number 0 -> 1 in emf-count-down by emf-count
+emf.el:37:8: no-coverage number 2 -> 3 in emf-unused
+el-mutante: 8 mutants: 5 killed, 2 survived, 1 no-coverage, 0 timeout, 0 unviable (0:00:00)
+el-mutante: score 62.5% (5 of 8 detected), covered score 71.4%
+#+end_example
+
+Each line reads =file:line:column=, so =M-x compile= jumps to the mutant.  The files are in [[file:test/fixtures/][test/fixtures/]].
+
+* Why
+
+Passing tests show that the code does not break them.  They do not show that the tests would notice a bug.  el-mutante measures that, and each survivor names the line, the change and the defun, which is what a missing test needs.
+
+This matters more when an LLM agent writes both the code and its tests.  Hand a survivor to the agent and ask for a test that fails on the mutant and passes on the original; Meta's ACH work does the same at scale.  el-mutante also grades property tests, such as those of [[https://github.com/agzam/test-check.el][test-check.el]].
+
+* Install
+
+el-mutante needs Emacs 29.1 or later and no other package.  It is not on MELPA yet.  A project installs it with its other test dependencies, in the Makefile or the CI step:
+
+#+begin_src emacs-lisp
+(package-vc-install "https://github.com/agzam/el-mutante.el")
+#+end_src
+
+* Use
+
+Run el-mutante in the batch Emacs the project's tests run in, with the same load path and settings.  Files before =--= get mutated; files after it hold the tests:
+
+#+begin_src sh
+emacs -Q --batch --init-directory .sandbox -L . -L test \
+  -l el-mutante -f el-mutante-batch-and-exit \
+  my-package.el -- test/my-package-tests.el
+#+end_src
+
+A Makefile target keeps the command at hand:
+
+#+begin_src makefile
+mutate:
+	$(EMACS_BATCH) -L . -L test -l el-mutante -f el-mutante-batch-and-exit \
+	my-package.el -- $(TESTS)
+#+end_src
+
+| Option                 | Default | Meaning                                                  |
+|------------------------+---------+----------------------------------------------------------|
+| =--jobs N=             |       1 | Worker Emacs processes that run mutants at once          |
+| =--operators A,B=      |     all | The operator families to use                             |
+| =--defuns REGEXP=      |     all | Only the defuns whose names match                        |
+| =--timeout-factor F=   |       3 | A mutant's time limit is F times its tests' time, plus S |
+| =--timeout-constant S= |       5 | Seconds added to every time limit                        |
+| =--seed N=             |       1 | The seed a test-check property gets when it names none   |
+
+The tests must pass before any mutation; el-mutante stops otherwise.  Each mutant runs only the tests that called its defun in that first run, and stops at the first failure.
+
+* Outcomes
+
+| Outcome     | Meaning                                                      |
+|-------------+--------------------------------------------------------------|
+| killed      | A test failed                                                |
+| survived    | Every test that calls the defun passed                       |
+| no-coverage | No test calls the defun                                      |
+| timeout     | The tests ran past the time limit, as a loop that never ends |
+| unviable    | The changed defun failed to macroexpand or evaluate          |
+
+The score is the share of mutants detected, killed or timed out, among those that are not unviable.  The covered score leaves out no-coverage mutants.  The exit code is 0 when every mutant was detected, 2 when one survived or had no coverage, 3 when one timed out, 4 when the tests failed before any mutation, and 1 when el-mutante could not run.
+
+* Operators
+
+| Family     | Changes                                                                                                  |
+|------------+----------------------------------------------------------------------------------------------------------|
+| boundary   | =<= and =<==, =>= and =>==                                                                               |
+| negation   | =<= to =>==, =<== to =>=, =>= to =<==, =>== to =<=, === and =/==                                         |
+| logical    | =and= and =or=                                                                                           |
+| condition  | =(if c ...)= to =(if (not c) ...)=, =when= and =unless=                                                  |
+| boolean    | =t= and =nil=; =(not x)= and =(null x)= to =x=                                                           |
+| arithmetic | =+= and =-=, =*= and =/=, =1+= and =1-=, =max= and =min=                                                 |
+| number     | 1 to 0, any other number n to n + 1                                                                      |
+| string     | a string to =""=, =""= to a filled string; not docstrings or message formats                             |
+| swap       | =car= and =cdr=, =string-prefix-p= and =string-suffix-p=, =point-min= and =point-max=, and similar pairs |
+| drop-form  | one form of a body of two or more                                                                        |
+| clause     | one clause of a =cond=, =pcase= or =cl-case=                                                             |
+| body       | the whole body to =nil=, and to =t= in a =-p= predicate                                                  |
+
+el-mutante leaves alone what the code does not evaluate: quoted and backquoted data, argument lists, docstrings, =interactive= and =declare= forms, =pcase= patterns, =rx= and =cl-loop= forms.
+
+* Reading a survivor
+
+A survivor is one of three things:
+
+- An equivalent mutant: the change cannot alter what the code does, as a variable's first value that the code always overwrites.  Nothing to do.
+- A missing test: no test reaches the case, as =(<= n 10)= above.  Add one.
+- A weak assertion: a test runs the code but checks too little of its result.  Check more.
+
+* Limits
+
+- Only top-level =defun= and =cl-defun= forms get mutated.  A defun that others inline, as a =defsubst= would be, keeps its callers unchanged.
+- The tests of every mutant run in one Emacs per worker.  State a mutant leaves behind, such as a filled cache, can reach the next mutant.
+- A buttercup =before-all= counts as a call from each spec of its suite.
+
+* Development
+
+| Target               | Does                                                       |
+|----------------------+------------------------------------------------------------|
+| =make deps=          | Install package-lint, pkg-info and buttercup into =.elpa/= |
+| =make test=          | Run the ERT suite                                          |
+| =make mutate=        | Run el-mutante on its own mutant maker                     |
+| =make lint=          | package-lint and checkdoc                                  |
+| =make check-compile= | Byte-compile with warnings as errors                       |
+| =make melpazoid=     | The checks a MELPA reviewer runs                           |
+
+* License
+
+GPL-3.0-or-later.
