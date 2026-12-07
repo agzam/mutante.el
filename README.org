@@ -43,7 +43,7 @@ Each line reads =file:line:column=, so =M-x compile= jumps to the mutant.  The f
 
 Passing tests show that the code does not break them.  They do not show that the tests would notice a bug.  el-mutante measures that, and each survivor names the line, the change and the defun, which is what a missing test needs.
 
-This matters more when an LLM agent writes both the code and its tests.  Hand a survivor to the agent and ask for a test that fails on the mutant and passes on the original; Meta's ACH work does the same at scale.  el-mutante also grades property tests, such as those of [[https://github.com/agzam/test-check.el][test-check.el]].
+This matters more when an LLM agent writes both the code and its tests.  Hand a survivor to the agent and ask for a test that fails on the mutant and passes on the original; Meta's ACH work does the same at scale.  el-mutante also grades property tests and spec checks, such as those of [[https://github.com/agzam/test-check.el][test-check.el]] and [[https://github.com/agzam/spec.el][spec.el]].
 
 * Install
 
