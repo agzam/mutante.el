@@ -1,8 +1,8 @@
-;;; emf.el --- Code for el-mutante's own tests to mutate -*- lexical-binding: t; -*-
+;;; emf.el --- Code for mutante's own tests to mutate -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 
-;; Each defun gives el-mutante one outcome to produce: `emf-small-p' has a
+;; Each defun gives mutante one outcome to produce: `emf-small-p' has a
 ;; boundary no test checks, `emf-describe' a macro that rejects an empty
 ;; label, `emf-count-down' a loop that never ends when mutated, and no
 ;; test calls `emf-unused'.

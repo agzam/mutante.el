@@ -1,12 +1,12 @@
 # AGENTS.md
 
-Notes for coding agents that work on el-mutante.el itself. To use el-mutante in another project, read `skills/el-mutante/SKILL.md`.
+Notes for coding agents that work on mutante.el itself. To use mutante in another project, read `skills/mutante/SKILL.md`.
 
 ## Commands
 
 - `make deps` installs package-lint, pkg-info and buttercup into `.elpa/`.
 - `make test` runs the ERT suite (`test/*-tests.el`). Its whole-run tests start worker Emacs processes on the fixtures in `test/fixtures/`.
-- `make mutate` runs el-mutante on its own mutant maker.
+- `make mutate` runs mutante on its own mutant maker.
 - `make lint` runs package-lint and checkdoc, `make check-compile` byte-compiles with warnings as errors, and `make melpazoid` runs the checks a MELPA reviewer runs.
 - Every target starts Emacs with `--init-directory .sandbox`. Do the same for any Emacs you start: `-Q` and `--batch` alone still write into `~/.emacs.d`.
 
