@@ -248,7 +248,11 @@ Return the first test that fails, or nil."
               (if-let* ((killer (mutante--run tests)))
                   (list :outcome 'killed :by (mutante--test-name killer))
                 (list :outcome 'survived :tests (length tests))))
-          (fset name saved))))))
+          (fset name saved)
+          ;; A test's cleanup may have run the mutated mode and left its
+          ;; hooks or advice on; the mode's own off branch takes them back.
+          (when (eq (car (mutante-mutant-form mutant)) 'define-minor-mode)
+            (ignore-errors (funcall name -1))))))))
 
 (defconst mutante--quick-check 'test-check-quick-check
   "The function every test-check property run goes through.")

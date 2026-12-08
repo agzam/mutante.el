@@ -3,7 +3,8 @@
 ;;; Commentary:
 
 ;; Unit tests of the mutant maker and the reports, then whole runs over
-;; test/fixtures/emf.el, whose suites give every outcome.
+;; test/fixtures/emf.el, whose suites give every outcome, and over
+;; test/fixtures/emf-loop.el, a `cl-loop' and a minor mode.
 
 ;;; Code:
 
@@ -115,7 +116,7 @@ ARGS go to the maker."
   \"Doc 1.\"
   (declare (indent 1))
   (interactive \"p\")
-  (list 'q-1 `(1 ,a) #'car (rx \"a\" (or \"b\" \"c\")) (cl-loop for i from 1 to 3 collect i)))")
+  (list 'q-1 `(1 ,a) #'car (rx \"a\" (or \"b\" \"c\")) (cl-loop for (min max) in '((1 2)) collect min)))")
                  '(body))))
 
 (ert-deftest mutante-walks-binding-values-only ()
@@ -168,6 +169,61 @@ ARGS go to the maker."
   (should (equal (mutante-tests--changes "(defun f (x) (setf (car x) (cdr x)))" '(swap))
                  '((swap (cdr x) (car x))))))
 
+(ert-deftest mutante-walks-cl-loop-clauses ()
+  ;; the value after a keyword changes; the keywords, a variable or
+  ;; pattern after for and a variable after into stay
+  (should (equal (mutante-tests--changes
+                  "(defun f (n ranges)
+  (cl-loop for i from 1 below 10
+           for (min max) in ranges
+           when (< i n) collect (- max min) into sum
+           finally return sum))"
+                  '(boundary arithmetic number))
+                 '((number 1 0) (number 10 11) (boundary (< i n) (<= i n))
+                   (arithmetic (- max min) (+ max min)))))
+  ;; a variable named like a keyword is no keyword
+  (should (equal (mutante-tests--changes
+                  "(defun f (l) (cl-loop with count = 2 for x in l sum x into to do (foo 3)))"
+                  '(number))
+                 '((number 2 3) (number 3 4))))
+  ;; nor are the words between the keywords
+  (should (equal (mutante-tests--changes
+                  "(defun f ()
+  (cl-loop for x being the elements of (foo 1) using (index i)
+           if (< i 2) collect x else collect (bar 3) and count t end))"
+                  '(number boolean))
+                 '((number 1 0) (number 2 3) (number 3 4) (boolean t nil))))
+  ;; the forms after do, initially and finally are bodies
+  (should (equal (mutante-tests--changes
+                  "(defun f (l)
+  (cl-loop initially (foo 1) for x in l do (bar x) (baz 2) finally do (qux 3)))"
+                  '(number drop-form))
+                 '((number 1 0) (drop-form (bar x) removed) (drop-form (baz 2) removed)
+                   (number 2 3) (number 3 4)))))
+
+(ert-deftest mutante-mutates-minor-mode-bodies ()
+  ;; the body follows the docstring and the keyword arguments
+  (should (equal (mutante-tests--changes
+                  "(define-minor-mode m-mode
+  \"Doc.\"
+  :lighter \" M\" :global t
+  (foo 2)
+  (bar))"
+                  '(body drop-form number string boolean))
+                 '((body (progn (foo 2) (bar)) nil) (drop-form (foo 2) removed) (number 2 3)
+                   (drop-form (bar) removed))))
+  ;; the old positional INIT-VALUE, LIGHTER and KEYMAP come before it
+  (should (equal (mutante-tests--changes
+                  "(define-minor-mode m-mode \"Doc.\" nil \" M\" nil (foo 1))"
+                  '(boolean number string))
+                 '((number 1 0))))
+  (should (equal (mutante-tests--changes
+                  "(define-minor-mode m-mode \"Doc.\" t :lighter \" M\" (foo 1))"
+                  '(boolean number string))
+                 '((number 1 0))))
+  ;; so forms with no keyword before them are those arguments
+  (should-not (mutante-tests--changes "(define-minor-mode m-mode \"Doc.\" (foo 1))")))
+
 ;;;; Places and forms
 
 (ert-deftest mutante-places ()
@@ -182,7 +238,26 @@ ARGS go to the maker."
                            mutants)
                    '((5 18) (5 23))))
     (should (seq-every-p #'mutante-mutant-lexical mutants))
-    (should (eq 'f (mutante-mutant-defun (car mutants))))))
+    (should (eq 'f (mutante-mutant-defun (car mutants)))))
+  ;; a paren in a comment inside a form is no paren
+  (should (equal (mapcar (lambda (m) (list (mutante-mutant-line m) (mutante-mutant-column m)))
+                         (mutante-tests--mutants
+                          "(defun f (x)\n  (foo ; step 1)\n   (< x 2))\n  (bar 3))" '(number)))
+                 '((3 8) (4 7)))))
+
+(ert-deftest mutante-places-in-loops-and-modes ()
+  (should (equal (mapcar (lambda (m) (list (mutante-mutant-defun m) (mutante-mutant-line m)
+                                           (mutante-mutant-column m)))
+                         (mutante-tests--mutants
+                          "(defun f (n)
+  (cl-loop for i from 0 below 10
+           when (< i n) collect i))
+(define-minor-mode m-mode
+  \"Doc.\"
+  :lighter \" M\"
+  (when m-mode
+    (foo 2)))" '(boundary number)))
+                 '((f 2 22) (f 2 30) (f 3 16) (m-mode 8 9)))))
 
 (ert-deftest mutante-mutant-forms ()
   (pcase-let ((`(,body ,drop) (mutante-tests--mutants
@@ -203,15 +278,18 @@ ARGS go to the maker."
                  '((string "value" "")))))
 
 (ert-deftest mutante-defuns-and-files ()
-  (let ((source "(defun keep-me () 1)\n(defun skip-me () 2)\n(defvar not-a-defun 3)\n(cl-defun also-me (&key (k 4)) k)"))
+  (let ((source "(defun keep-me () 1)\n(defun skip-me () 2)\n(defvar not-a-defun 3)\n(cl-defun also-me (&key (k 4)) k)\n(define-minor-mode mode-me \"Doc.\" :global t (foo 5))"))
     (should (equal (seq-uniq (mapcar #'mutante-mutant-defun (mutante-tests--mutants source)))
-                   '(keep-me skip-me also-me)))
+                   '(keep-me skip-me also-me mode-me)))
     (should (equal (seq-uniq (mapcar #'mutante-mutant-defun
                                      (mutante-tests--mutants source nil "me\\'")))
-                   '(keep-me skip-me also-me)))
+                   '(keep-me skip-me also-me mode-me)))
     (should (equal (seq-uniq (mapcar #'mutante-mutant-defun
                                      (mutante-tests--mutants source nil "\\`keep")))
                    '(keep-me)))
+    (should (equal (seq-uniq (mapcar #'mutante-mutant-defun
+                                     (mutante-tests--mutants source nil "\\`mode-me\\'")))
+                   '(mode-me)))
     (should-not (mutante-mutant-lexical (car (mutante-tests--mutants source))))))
 
 ;;;; Options and reports
@@ -288,9 +366,14 @@ ARGS go to the maker."
 (defun mutante-tests--run (tests &rest options)
   "Run mutante on emf.el against the fixture files TESTS with OPTIONS.
 Return the outcome plist and the lines it printed, as (OUTCOME . LINES)."
+  (apply #'mutante-tests--run-file "emf.el" tests options))
+
+(defun mutante-tests--run-file (file tests &rest options)
+  "Run mutante on the fixture FILE against the fixture files TESTS with OPTIONS.
+Return the outcome plist and the lines it printed, as (OUTCOME . LINES)."
   (let* ((lines nil)
          (outcome (apply #'mutante-run
-                         (list (expand-file-name "emf.el" mutante-tests--fixtures))
+                         (list (expand-file-name file mutante-tests--fixtures))
                          (mapcar (lambda (f) (expand-file-name f mutante-tests--fixtures)) tests)
                          :timeout-constant 1
                          :printer (lambda (line) (push line lines))
@@ -337,6 +420,18 @@ Return the outcome plist and the lines it printed, as (OUTCOME . LINES)."
     (should (equal (mutante-tests--counts outcome)
                    '((killed . 6) (survived . 10) (no-coverage . 3) (timeout . 1) (unviable . 1))))
     (should (eq 'survived (mutante-tests--outcome-of outcome 'emf-count-down 'negation '(< 0 i))))))
+
+(ert-deftest mutante-run-grades-cl-loop-clauses-and-mode-bodies ()
+  (pcase-let ((`(,outcome . ,_) (mutante-tests--run-file "emf-loop.el" '("emf-loop-ert.el"))))
+    (should-not (plist-get outcome :failure))
+    (should (equal (mutante-tests--counts outcome)
+                   '((killed . 8) (survived . 2) (no-coverage . 0) (timeout . 0) (unviable . 0))))
+    (should (eq 'survived (mutante-tests--outcome-of outcome 'emf-loop-small 'boundary '(< x 10))))
+    (should (eq 'killed (mutante-tests--outcome-of outcome 'emf-loop-small 'negation '(< x 10))))
+    ;; the condition mutant before it leaves both hooks on, which the
+    ;; worker takes back by switching the restored mode off
+    (should (eq 'killed (mutante-tests--outcome-of outcome 'emf-loop-mode 'drop-form
+                                                   '(add-hook 'emf-loop-hook #'ignore))))))
 
 (ert-deftest mutante-run-ends-a-buttercup-run-at-its-first-failure ()
   (skip-unless (locate-library "buttercup"))

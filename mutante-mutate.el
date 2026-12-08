@@ -59,8 +59,22 @@ FORM is the changed defun, ORIGINAL and MUTANT the subforms a report shows."
   "Functions whose first argument, a message format, mutante leaves alone.")
 
 (defconst mutante--opaque
-  '(quote \` interactive declare rx cl-loop pcase-defmacro)
+  '(quote \` interactive declare rx pcase-defmacro)
   "Heads of forms mutante does not look into.")
+
+(defconst mutante--loop-values
+  '(in on in-ref of of-ref across across-ref from upfrom downfrom to upto downto
+       above below by = then repeat while until always never thereis if when unless
+       collect collecting append appending nconc nconcing concat concating
+       vconcat vconcating sum summing count counting maximize maximizing
+       minimize minimizing return)
+  "`cl-loop' keywords followed by a form the loop evaluates.")
+
+(defconst mutante--loop-bodies '(do doing initially finally)
+  "`cl-loop' keywords followed by forms the loop evaluates, one or more.")
+
+(defconst mutante--loop-names '(for as with into named)
+  "`cl-loop' keywords followed by a variable, a pattern or a name.")
 
 (defconst mutante--bodies
   '((progn . 1) (save-excursion . 1) (save-restriction . 1) (save-match-data . 1)
@@ -130,14 +144,16 @@ Arguments before the index are evaluated forms too.")
   (seq-mapcat (lambda (i) (mutante--walk (nth i form) (mutante--path path i)))
               (number-sequence start (1- (length form)))))
 
-(defun mutante--walk-body (form path start)
+(defun mutante--walk-body (form path start &optional end)
   "Return the sites of the body of FORM, at PATH, from index START on.
-A body of two forms or more also gets a drop-form site per form."
-  (append (when (< 1 (- (length form) start))
-            (mapcar (lambda (i) (list :operator 'drop-form :path (mutante--path path i)
-                                      :drop t))
-                    (number-sequence start (1- (length form)))))
-          (mutante--walk-from form path start)))
+The body ends before index END, or with FORM.  A body of two forms or
+more also gets a drop-form site per form."
+  (let ((stop (or end (length form))))
+    (append (when (< 1 (- stop start))
+              (mapcar (lambda (i) (list :operator 'drop-form :path (mutante--path path i)
+                                        :drop t))
+                      (number-sequence start (1- stop))))
+            (mutante--walk-from (seq-take form stop) path start))))
 
 (defun mutante--walk-at (form path i)
   "Return the sites of element I of FORM, at PATH, if it has one."
@@ -199,6 +215,23 @@ A docstring followed by more forms, `declare' and `interactive' come first."
   "Return the sites of the body of FORM, a lambda at PATH."
   (mutante--walk-body form path (mutante--body-start form 2)))
 
+(defun mutante--walk-loop (form path)
+  "Return the sites of FORM, a `cl-loop' at PATH.
+The form after a value keyword is walked, and the forms after `do' are a
+body; keywords, variables and destructuring patterns stay."
+  (named-let next ((i 1) (sites nil))
+    (let ((word (nth i form)))
+      (cond
+       ((<= (length form) i) sites)
+       ((memq word mutante--loop-names) (next (+ i 2) sites))
+       ((memq word mutante--loop-values)
+        (next (+ i 2) (append sites (mutante--walk-at form path (1+ i)))))
+       ((memq word mutante--loop-bodies)
+        (let ((end (named-let run ((j (1+ i)))
+                     (if (consp (nth j form)) (run (1+ j)) j))))
+          (next end (append sites (mutante--walk-body form path (1+ i) end)))))
+       (t (next (1+ i) sites))))))
+
 (defun mutante--head-sites (form path)
   "Return the sites that replace the head of FORM, a call at PATH."
   (let ((head (car form))
@@ -219,6 +252,7 @@ A docstring followed by more forms, `declare' and `interactive' come first."
     (pcase head
       ((guard (memq head mutante--opaque)) nil)
       ('lambda (mutante--walk-lambda form path))
+      ('cl-loop (mutante--walk-loop form path))
       ((or 'let 'let*)
        (append (mutante--walk-bindings (nth 1 form) (mutante--path path 1))
                (mutante--walk-body form path 2)))
@@ -293,9 +327,20 @@ A docstring followed by more forms, `declare' and `interactive' come first."
     (list (mutante--new 'string path (if (string-empty-p form) "mutante" ""))))
    ((and (consp form) (proper-list-p form)) (mutante--walk-call form path))))
 
+(defun mutante--mode-body-start (form)
+  "Return the index where the body of FORM, a `define-minor-mode', begins.
+As `define-minor-mode' reads it, up to three positional arguments may
+follow the docstring, then keyword arguments."
+  (named-let skip ((i 3) (positional 3))
+    (cond ((keywordp (nth i form)) (skip (+ i 2) 0))
+          ((< 0 positional) (skip (1+ i) (1- positional)))
+          (t i))))
+
 (defun mutante--defun-sites (form)
-  "Return the sites of FORM, a `defun' or `cl-defun'."
-  (let* ((start (mutante--body-start form 3))
+  "Return the sites of FORM, a `defun', `cl-defun' or `define-minor-mode'."
+  (let* ((start (if (eq (car form) 'define-minor-mode)
+                    (mutante--mode-body-start form)
+                  (mutante--body-start form 3)))
          (body (nthcdr start form))
          (predicate (string-suffix-p "-p" (symbol-name (nth 1 form)))))
     (append (when (and body (not (equal body '(nil))))
@@ -352,9 +397,9 @@ When the text there does not read as that subform, return FORM's own place."
          (not (equal (match-string 1) "nil")))))
 
 (defun mutante-file-mutants (file &optional operators defuns)
-  "Return the mutants of the top-level defuns of FILE.
+  "Return the mutants of the top-level defuns and minor modes of FILE.
 OPERATORS lists the families to use, all when nil; DEFUNS, a regexp,
-keeps the defuns whose names match it."
+keeps the defuns and modes whose names match it."
   (with-temp-buffer
     (insert-file-contents file)
     (with-syntax-table emacs-lisp-mode-syntax-table
@@ -364,7 +409,7 @@ keeps the defuns whose names match it."
         (seq-mapcat
          (lambda (top)
            (pcase-let ((`(,start . ,form) top))
-             (when (and (memq (car-safe form) '(defun cl-defun))
+             (when (and (memq (car-safe form) '(defun cl-defun define-minor-mode))
                         (symbolp (nth 1 form))
                         (or (null defuns) (string-match-p defuns (symbol-name (nth 1 form)))))
                (thread-last

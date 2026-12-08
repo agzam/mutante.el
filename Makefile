@@ -52,7 +52,7 @@ test: $(ELPA_DIR)
 mutate: $(ELPA_DIR)
 	$(EMACS_BATCH) --directory . --directory test --directory test/fixtures \
 	-l mutante -f mutante-batch-and-exit --jobs $(JOBS) \
-	--defuns 'mutante--\(walk\|path<\|update-in\|body-start\)' mutante-mutate.el -- $(TESTS)
+	--defuns 'mutante--\(walk\|path<\|update-in\|body-start\|mode-body-start\)' mutante-mutate.el -- $(TESTS)
 
 lint: $(ELPA_DIR)
 	$(EMACS_BATCH) --directory . \

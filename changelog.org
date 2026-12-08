@@ -10,6 +10,8 @@ Changes to the project, following Keep a Changelog conventions.
 - twelve operator families: boundary, negation, logical, condition, boolean, arithmetic, number, string, swap, drop-form, clause and body
 - worker Emacs processes load the suite once, run in parallel with =--jobs=, run only the tests that call the mutated defun until the first failure, and restart after a mutant that loops; test-check properties without a seed get the same seed for every mutant
 - =skills/mutante/SKILL.md=, an Agent Skill: when to run mutante, how to keep a run to the defuns a change touched, read the report, sort survivors and write the tests that kill them, and the traps, such as a cached value, that keep a mutant alive
+- mutants inside =cl-loop=: the form after each keyword whose argument the loop evaluates, such as the test of a =when= clause, the bounds after =from= and =below= or the value after =collect=, and the forms after =do=, =initially= and =finally=; keywords, variables and destructuring patterns stay unchanged
+- mutants of the body of each top-level =define-minor-mode=, which starts after the docstring, the keyword arguments and the old positional INIT-VALUE, LIGHTER and KEYMAP; =--defuns= matches the mode name; after each such mutant the worker switches the restored mode off, so hooks and advice the mutant left on do not reach the next mutant
 
 ** Changed
 - renamed from =el-mutante=: the feature, the files, the =mutante-= prefix and the skill =skills/mutante=; the repo moved from agzam/el-mutante.el to agzam/mutante.el

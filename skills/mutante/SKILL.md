@@ -6,7 +6,7 @@ license: GPL-3.0-or-later
 
 # Mutation testing for Emacs Lisp with mutante
 
-mutante makes mutants of the top-level `defun` and `cl-defun` forms of a file: copies with one small change, such as `<` to `<=`, `car` to `cdr`, or a dropped form. It runs the tests that call the changed defun, and reports the mutant as killed when a test fails and as survived when every test passes. A survivor is a bug the tests let through. To write the tests that kill survivors, use the skills test-check-el (<https://github.com/agzam/test-check.el>) for properties and spec-el (<https://github.com/agzam/spec.el>) for function contracts.
+mutante makes mutants of the top-level `defun`, `cl-defun` and `define-minor-mode` forms of a file: copies with one small change, such as `<` to `<=`, `car` to `cdr`, or a dropped form. It runs the tests that call the changed defun, and reports the mutant as killed when a test fails and as survived when every test passes. A survivor is a bug the tests let through. To write the tests that kill survivors, use the skills test-check-el (<https://github.com/agzam/test-check.el>) for properties and spec-el (<https://github.com/agzam/spec.el>) for function contracts.
 
 ## When to run
 
@@ -43,7 +43,7 @@ make mutate FILE=my-pkg.el DEFUNS='^my-pkg--\(parse\|render\)$'
 ```
 
 - Files before `--` get mutated. Files after it hold the tests.
-- `--defuns` takes a regexp, tested with `string-match-p` against each defun name, so `my-pkg-parse` also matches `my-pkg-parse-line`. Anchor it with `^` and `$`. An empty regexp, as when DEFUNS is unset, takes every defun of the file.
+- `--defuns` takes a regexp, tested with `string-match-p` against each defun and minor mode name, so `my-pkg-parse` also matches `my-pkg-parse-line`. Anchor it with `^` and `$`. An empty regexp, as when DEFUNS is unset, takes every defun of the file.
 - Before any mutant, each worker runs the whole suite once, to time each test and to learn which tests call which defun. That run sets the floor of the run time. In agzam/go-jira.el, whose suite takes about 20 s, one defun (8 mutants) took 39 s with 4 workers and 76 s with 1, and the whole file (280 mutants) took 7.5 min with 4.
 - Print only the lines that need action: `make mutate ... 2>&1 | grep -E ': (survived|timeout|no-coverage) |^mutante:'`.
 
@@ -115,7 +115,7 @@ A property kills a mutant only when it draws an input that tells the two apart. 
 - A test-check property that names no `:seed` gets seed 1 under mutante, and `--seed N` changes it. So every mutant meets the same values, and a run repeats. A property with its own seed keeps it.
 - Results depend on the programs the code calls. In go-jira-markup.el, a step that turns `{code:example}` into `{noformat}` survived with pandoc 3.14, which writes `{noformat}` itself, while pandoc 3.6.4 in CI needs it. Such a survivor is not equivalent: name the version in the reply.
 - A timeout counts as detected. A mutant's limit is `--timeout-factor` (3) times the baseline seconds of its tests, plus `--timeout-constant` (5). In go-jira-markup.el, 4 of 280 mutants timed out: a regexp emptied to `""` in a `while (string-match ...)` loop, a dropped `setq` that moved the search on, and two more that timed out again when rerun with `--timeout-constant 120`.
-- Only top-level `defun` and `cl-defun` forms get mutants: no macros, `defsubst`, `cl-defmethod`, or defuns nested in other forms.
+- Only top-level `defun`, `cl-defun` and `define-minor-mode` forms get mutants, and a minor mode only in its body: no macros, `defsubst`, `cl-defmethod`, `define-derived-mode`, or defuns nested in other forms. Quoted data, `rx` forms, and the keywords, variables and patterns of a `cl-loop` get none either.
 
 ## Report
 
