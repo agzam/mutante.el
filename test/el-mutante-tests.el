@@ -353,5 +353,24 @@ Return the outcome plist and the lines it printed, as (OUTCOME . LINES)."
           (should (= 1 (el-mutante-exit-code outcome))))
       (delete-file tests))))
 
+;;;; The Agent Skill
+
+(ert-deftest el-mutante-skill-keeps-the-agent-skills-limits ()
+  "A client skips a skill outside the limits agentskills.io sets."
+  (let* ((lines (with-temp-buffer
+                  (insert-file-contents
+                   (expand-file-name "../../skills/el-mutante/SKILL.md" el-mutante-tests--fixtures))
+                  (split-string (buffer-string) "\n")))
+         (front (seq-take-while (lambda (line) (not (equal line "---"))) (cdr lines)))
+         (field (lambda (key)
+                  (seq-some (lambda (line)
+                              (when (string-prefix-p (concat key ": ") line)
+                                (substring line (+ 2 (length key)))))
+                            front))))
+    (should (equal "---" (car lines)))
+    (should (equal "el-mutante" (funcall field "name")))
+    (should (<= 1 (length (funcall field "description")) 1024))
+    (should (< (length lines) 500))))
+
 (provide 'el-mutante-tests)
 ;;; el-mutante-tests.el ends here

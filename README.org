@@ -127,6 +127,12 @@ A survivor is one of three things:
 - The tests of every mutant run in one Emacs per worker.  State a mutant leaves behind, such as a filled cache, can reach the next mutant.
 - A buttercup =before-all= counts as a call from each spec of its suite.
 
+* With LLM agents
+
+[[file:skills/el-mutante/SKILL.md][skills/el-mutante]] is an [[https://agentskills.io][Agent Skill]] for coding agents that grade their tests with el-mutante. It says when to run el-mutante, how to keep a run to the defuns a change touched, how to read the report, how to sort survivors and write the tests that kill them, and which traps keep a mutant alive. It works with the skills of [[https://github.com/agzam/test-check.el/tree/main/skills/test-check-el][test-check.el]] and [[https://github.com/agzam/spec.el/tree/main/skills/spec-el][spec.el]]. Copy or link the directory into the agent's skills directory, such as =~/.claude/skills/=, =~/.agents/skills/= or =~/.config/eca/skills/=.
+
+=AGENTS.md= holds the notes for agents that work on el-mutante itself.
+
 * Development
 
 | Target               | Does                                                       |

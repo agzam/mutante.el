@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Notes for coding agents that work on el-mutante.el itself.
+Notes for coding agents that work on el-mutante.el itself. To use el-mutante in another project, read `skills/el-mutante/SKILL.md`.
 
 ## Commands
 
